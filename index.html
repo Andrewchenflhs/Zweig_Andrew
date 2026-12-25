@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台股版 Zweig 廣度推力指標分析</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Chart.js 與標註外掛 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- 引入 SheetJS (xlsx) 用於直接讀取 XQ 匯出的 Excel (.xlsx / .xls) 檔案 -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- 引入字體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+            background-color: #0b0f19;
+            color: #e2e8f0;
+        }
+        /* 自訂捲軸樣式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-slate-900/80 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-white tracking-wide">台股版 Zweig 廣度推力</h1>
+                    <p class="text-xs text-slate-400">Zweig Breadth Thrust Visualizer (XScript Port)</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-2">
+                <label class="cursor-pointer bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium px-3 py-2 rounded-lg border border-slate-700 transition flex items-center space-x-2">
+                    <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+                    </svg>
+                    <span>匯入 Excel / CSV</span>
+                    <input type="file" id="csvFileInput" accept=".xlsx,.xls,.csv" class="hidden">
+                </label>
+                <button id="btnResetMock" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium px-3 py-2 rounded-lg border border-slate-700 transition">
+                    重新產生模擬資料
+                </button>
+                <button id="btnFullscreen" title="切換全螢幕" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm font-medium px-3 py-2 rounded-lg border border-slate-700 transition flex items-center space-x-1.5">
+                    <svg id="iconExpand" class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                    </svg>
+                    <svg id="iconCompress" class="w-4 h-4 text-amber-400 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 9L4 4m0 0v4m0-4h4m6 5l5-5m0 0h-4m4 0v4M9 15l-5 5m0 0h4m-4 0v-4m11 1l5 5m0 0v-4m0 4h-4"></path>
+                    </svg>
+                    <span id="textFullscreen" class="hidden sm:inline">全螢幕</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- 頂部：Zweig 指標簡易說明與實戰判讀指南 (可收合) -->
+        <section class="lg:col-span-12 bg-slate-900 border border-slate-800 rounded-xl shadow-xl overflow-hidden">
+            <button id="btnToggleGuide" class="w-full px-5 py-3.5 flex items-center justify-between text-left hover:bg-slate-800/50 transition">
+                <div class="flex items-center space-x-2">
+                    <span class="px-2 py-0.5 text-[11px] font-bold bg-cyan-500/20 text-cyan-300 rounded border border-cyan-500/30">使用指南</span>
+                    <h2 class="text-sm font-semibold text-white">Zweig 廣度推力是什麼？台股門檻怎麼挑？怎麼看數據？</h2>
+                </div>
+                <svg id="guideArrow" class="w-4 h-4 text-slate-400 transform transition-transform rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                </svg>
+            </button>
+            <div id="guideContent" class="px-5 pb-5 pt-2 border-t border-slate-800/80 grid grid-cols-1 md:grid-cols-3 gap-5 text-xs leading-relaxed text-slate-300">
+                <div class="bg-slate-950/50 rounded-lg p-3.5 border border-slate-800/80">
+                    <h3 class="text-cyan-400 font-semibold mb-1.5 flex items-center space-x-1.5">
+                        <span>1. 指標核心邏輯</span>
+                    </h3>
+                    <p>不看指數漲跌幾點，只看「<strong class="text-white">上漲家數佔比</strong>」。當 10 日 EMA 先跌破低檔線（多數股票下跌），並在 10 個交易日內迅速衝破高檔線（多數股票翻紅），代表市場買氣從極度悲觀瞬間反轉為全面噴出，稱為「推力成立」。</p>
+                </div>
+                <div class="bg-slate-950/50 rounded-lg p-3.5 border border-slate-800/80">
+                    <h3 class="text-amber-400 font-semibold mb-1.5 flex items-center space-x-1.5">
+                        <span>2. 台股門檻怎麼調最合適？</span>
+                    </h3>
+                    <p>原版 <strong class="text-white">40% / 61.5%</strong> 是針對美股設計。台股有 <strong class="text-white">10% 漲跌幅限制</strong> 且結構不同，實務上建議：<br>
+                    • <strong class="text-emerald-300">38% / 60%（均衡版）</strong>：最常用來過濾雜訊，捕捉波段 V 轉。<br>
+                    • <strong class="text-sky-300">42% / 58%（敏感版）</strong>：訊號較多，適合短線反彈觀察。</p>
+                </div>
+                <div class="bg-slate-950/50 rounded-lg p-3.5 border border-slate-800/80">
+                    <h3 class="text-fuchsia-400 font-semibold mb-1.5 flex items-center space-x-1.5">
+                        <span>3. 實戰怎麼看數據？</span>
+                    </h3>
+                    <p>• <strong class="text-white">看背離</strong>：加權指數漲但 Zweig 線往下，代表是「拉積盤」（權值股獨撐，中小型股在跌）。<br>
+                    • <strong class="text-white">看倒數點</strong>：上方出現 <span class="text-emerald-400">綠</span>→<span class="text-amber-400">黃</span>→<span class="text-rose-400">紅</span> 點時，留意反彈力道是否延續。<br>
+                    • <strong class="text-white">以收盤為準</strong>：盤中家數變動大，請以收盤後確認為準。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 左側參數設定與說明面板 -->
+        <aside class="lg:col-span-3 space-y-5">
+            <!-- 參數調整卡片 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-white flex items-center space-x-2">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+                        </svg>
+                        <span>XScript 參數設定</span>
+                    </h2>
+                    <button id="btnDefaultParams" class="text-xs text-cyan-400 hover:text-cyan-300 transition">恢復預設</button>
+                </div>
+
+                <!-- 快速套用門檻組合 -->
+                <div class="mb-4 pb-4 border-b border-slate-800">
+                    <p class="text-[11px] text-slate-400 mb-2">一鍵對比常用門檻：</p>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button data-low="40" data-high="61.5" data-len="10" data-win="10" class="preset-btn text-[11px] py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-cyan-600/30 hover:border-cyan-500/50 border border-slate-700 text-slate-200 transition text-left">
+                            <div class="font-semibold text-white">美股經典</div>
+                            <div class="text-[10px] text-slate-400 font-mono">40% / 61.5%</div>
+                        </button>
+                        <button data-low="38" data-high="60" data-len="10" data-win="10" class="preset-btn text-[11px] py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-emerald-600/30 hover:border-emerald-500/50 border border-slate-700 text-slate-200 transition text-left">
+                            <div class="font-semibold text-emerald-300">台股均衡 ★</div>
+                            <div class="text-[10px] text-slate-400 font-mono">38% / 60.0%</div>
+                        </button>
+                        <button data-low="42" data-high="58" data-len="10" data-win="10" class="preset-btn text-[11px] py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-amber-600/30 hover:border-amber-500/50 border border-slate-700 text-slate-200 transition text-left">
+                            <div class="font-semibold text-amber-300">台股敏感</div>
+                            <div class="text-[10px] text-slate-400 font-mono">42% / 58.0%</div>
+                        </button>
+                        <button data-low="35" data-high="62" data-len="10" data-win="12" class="preset-btn text-[11px] py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-rose-600/30 hover:border-rose-500/50 border border-slate-700 text-slate-200 transition text-left">
+                            <div class="font-semibold text-rose-300">極端反轉</div>
+                            <div class="text-[10px] text-slate-400 font-mono">35% / 62% (12日)</div>
+                        </button>
+                        <button data-low="29" data-high="54.5" data-len="10" data-win="10" class="preset-btn col-span-2 text-[11px] py-1.5 px-2 rounded-lg bg-indigo-950/60 hover:bg-indigo-600/40 hover:border-indigo-400 border border-indigo-500/50 text-slate-100 transition text-left">
+                            <div class="font-semibold text-indigo-300">自訂轉折版 ★ (預設：抓低點反彈/高點回檔)</div>
+                            <div class="text-[10px] text-indigo-200/80 font-mono">29% / 54.5% (10日)</div>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <!-- 平均天數 -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300">平均天數 (_length)</span>
+                            <span id="valLength" class="font-mono text-cyan-400 font-semibold">10</span>
+                        </div>
+                        <input type="range" id="paramLength" min="3" max="30" step="1" value="10" class="w-full accent-cyan-500">
+                    </div>
+
+                    <!-- 低檔線 -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300">低檔線 % (_lowline)</span>
+                            <span id="valLowline" class="font-mono text-rose-400 font-semibold">29.0%</span>
+                        </div>
+                        <input type="range" id="paramLowline" min="20" max="50" step="0.5" value="29" class="w-full accent-rose-500">
+                    </div>
+
+                    <!-- 高檔線 -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300">高檔線 % (_highline)</span>
+                            <span id="valHighline" class="font-mono text-emerald-400 font-semibold">54.5%</span>
+                        </div>
+                        <input type="range" id="paramHighline" min="50" max="80" step="0.5" value="54.5" class="w-full accent-emerald-500">
+                    </div>
+
+                    <!-- 期限(交易日) -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300">期限交易日 (_window)</span>
+                            <span id="valWindow" class="font-mono text-amber-400 font-semibold">10 天</span>
+                        </div>
+                        <input type="range" id="paramWindow" min="5" max="25" step="1" value="10" class="w-full accent-amber-500">
+                    </div>
+
+                    <!-- 倒數標記高度 -->
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300">倒數標記高度 (_toplevel)</span>
+                            <span id="valToplevel" class="font-mono text-slate-300 font-semibold">80</span>
+                        </div>
+                        <input type="range" id="paramToplevel" min="65" max="95" step="1" value="80" class="w-full accent-slate-400">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 當日即時試算 (手動輸入) 卡片 -->
+            <div class="bg-slate-900 border border-cyan-500/30 rounded-xl p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-white flex items-center space-x-2">
+                        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                        </svg>
+                        <span>當日即時試算</span>
+                    </h2>
+                    <span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-medium">盤中 / 收盤</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mb-3 leading-relaxed">
+                    Excel 通常只到前一日，可在此手動輸入今日最新數據，即時預估 Zweig 走勢與訊號。
+                </p>
+                <div class="space-y-3 text-xs">
+                    <div>
+                        <label class="block text-slate-300 mb-1">日期</label>
+                        <input type="date" id="manualDate" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white focus:outline-none focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label class="block text-slate-300 mb-1">大盤指數 (可選)</label>
+                        <input type="number" id="manualClose" placeholder="例如 23150" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:outline-none focus:border-cyan-500">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-rose-400 mb-1">上漲(含漲停)</label>
+                            <input type="number" id="manualUp" placeholder="例如 650" min="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:outline-none focus:border-rose-500">
+                        </div>
+                        <div>
+                            <label class="block text-emerald-400 mb-1">下跌(含跌停)</label>
+                            <input type="number" id="manualDown" placeholder="例如 350" min="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white font-mono focus:outline-none focus:border-emerald-500">
+                        </div>
+                    </div>
+                    <button id="btnAddManual" class="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-semibold py-2 rounded-lg transition shadow-lg shadow-cyan-600/20 mt-1">
+                        加入並重新計算
+                    </button>
+                    <button id="btnRemoveManual" class="w-full hidden bg-slate-800 hover:bg-rose-900/50 text-slate-300 hover:text-rose-200 border border-slate-700 text-[11px] py-1.5 rounded-lg transition">
+                        移除此日期的手動資料
+                    </button>
+                </div>
+            </div>
+
+            <!-- 狀態圖例說明 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3 text-xs">
+                <h3 class="text-sm font-semibold text-white mb-2">倒數三階段與訊號圖例</h3>
+                <div class="flex items-center space-x-2">
+                    <span class="w-3 h-3 rounded-full bg-emerald-400 inline-block"></span>
+                    <span class="text-slate-300">倒數前段：剩餘天數 &gt; 2/3</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span>
+                    <span class="text-slate-300">倒數中段：剩餘天數 1/3 ~ 2/3</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span>
+                    <span class="text-slate-300">倒數後段：剩餘天數 &le; 1/3</span>
+                </div>
+                <div class="flex items-center space-x-2 pt-2 border-t border-slate-800">
+                    <span class="w-3.5 h-3.5 bg-fuchsia-500 rotate-45 inline-block border border-white"></span>
+                    <span class="text-white font-medium">推力成立 (_thrust = true)</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[10px] border-t-orange-400 inline-block"></span>
+                    <span class="text-orange-300 font-medium">高點轉折向下 (跌破高檔線)</span>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[10px] border-b-emerald-400 inline-block"></span>
+                    <span class="text-emerald-300 font-medium">低點轉折向上 (突破低檔線)</span>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed pt-2">
+                    支援直接上傳 XQ 匯出的 <strong class="text-cyan-300">.xlsx / .xls / .csv</strong> 檔案：<br>
+                    需包含 <code class="text-cyan-300">日期, 收盤價(可選), 上漲家數, 下跌家數</code> 欄位<br>
+                    (若有漲停/跌停欄位亦會自動加回)。
+                </p>
+            </div>
+        </aside>
+
+        <!-- 右側圖表與統計數據區 -->
+        <section class="lg:col-span-9 space-y-5">
+
+            <!-- 訊息提示框 (取代 alert) -->
+            <div id="toastBox" class="hidden bg-cyan-950/80 border border-cyan-500/40 text-cyan-200 px-4 py-3 rounded-xl text-sm flex items-center justify-between">
+                <span id="toastMessage"></span>
+                <button onclick="document.getElementById('toastBox').classList.add('hidden')" class="text-cyan-400 hover:text-white">&times;</button>
+            </div>
+
+            <!-- 醒目轉折警示橫幅 (觸發反轉向上 / 向下時自動顯示) -->
+            <div id="alertBanner" class="hidden rounded-xl p-4 sm:p-5 border shadow-lg transition-all duration-300 flex items-start sm:items-center space-x-4">
+                <div id="alertBannerIcon" class="w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-2xl"></div>
+                <div class="flex-1">
+                    <div class="flex items-center space-x-2">
+                        <span id="alertBannerTag" class="px-2 py-0.5 text-[11px] font-bold rounded uppercase tracking-wider">警示</span>
+                        <h3 id="alertBannerTitle" class="text-base sm:text-lg font-bold text-white">--</h3>
+                    </div>
+                    <p id="alertBannerDesc" class="text-xs sm:text-sm mt-1 leading-relaxed">--</p>
+                </div>
+            </div>
+
+            <!-- KPI 摘要卡片 -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <p class="text-xs text-slate-400">最新 Zweig 數值</p>
+                    <p id="kpiZweig" class="text-2xl font-bold text-white mt-1 font-mono">--%</p>
+                    <p id="kpiDate" class="text-[11px] text-slate-500 mt-1">--</p>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <p class="text-xs text-slate-400">目前倒數狀態</p>
+                    <p id="kpiStatus" class="text-lg font-bold text-slate-300 mt-1">未倒數</p>
+                    <p id="kpiRemain" class="text-[11px] text-slate-500 mt-1">--</p>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <p class="text-xs text-slate-400">區間推力成立次數</p>
+                    <p id="kpiThrustCount" class="text-2xl font-bold text-fuchsia-400 mt-1 font-mono">0</p>
+                    <p class="text-[11px] text-slate-500 mt-1">歷史觸發總數</p>
+                </div>
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <p class="text-xs text-slate-400">當日漲跌家數</p>
+                    <p id="kpiUpDown" class="text-base font-bold mt-1 font-mono">
+                        <span class="text-rose-400">--</span> / <span class="text-emerald-400">--</span>
+                    </p>
+                    <p class="text-[11px] text-slate-500 mt-1">紅:漲(含漲停) / 綠:跌(含跌停)</p>
+                </div>
+            </div>
+
+            <!-- 主圖：加權指數 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-semibold text-white">大盤加權指數日線 (模擬 / 匯入資料)</h3>
+                    <span class="text-xs text-slate-400" id="dataCountLabel">共 -- 筆交易日</span>
+                </div>
+                <div class="relative w-full h-56 sm:h-64">
+                    <canvas id="priceChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 副圖：Zweig 廣度推力指標 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 shadow-xl">
+                <div class="flex items-center justify-between mb-3">
+                    <h3 class="text-sm font-semibold text-white">Zweig 廣度推力指標 (副圖)</h3>
+                    <span class="text-xs text-slate-400">EMA 上漲佔比 %</span>
+                </div>
+                <div class="relative w-full h-64 sm:h-72">
+                    <canvas id="zweigChart"></canvas>
+                </div>
+            </div>
+
+            <!-- 觸發紀錄表格 -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+                <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold text-white">「推力成立」歷史訊號紀錄</h3>
+                </div>
+                <div class="overflow-x-auto max-h-60">
+                    <table class="w-full text-left text-xs text-slate-300">
+                        <thead class="bg-slate-800/60 text-slate-400 uppercase sticky top-0">
+                            <tr>
+                                <th class="px-4 py-2.5">觸發日期</th>
+                                <th class="px-4 py-2.5">收盤指數</th>
+                                <th class="px-4 py-2.5">當日上漲家數</th>
+                                <th class="px-4 py-2.5">當日下跌家數</th>
+                                <th class="px-4 py-2.5">Zweig 數值</th>
+                                <th class="px-4 py-2.5">距前次低檔天數</th>
+                            </tr>
+                        </thead>
+                        <tbody id="signalTableBody" class="divide-y divide-slate-800">
+                            <!-- 動態產生 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 轉折回測評估：反彈機率與高點轉折向下 -->
+            <div class="bg-slate-900 border border-indigo-500/30 rounded-xl p-5 shadow-xl space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <h3 class="text-sm font-semibold text-white flex items-center space-x-2">
+                        <span class="px-2 py-0.5 text-[11px] bg-indigo-500/20 text-indigo-300 rounded border border-indigo-500/30">量化回測</span>
+                        <span>目前門檻下的「反彈機率」與「高點轉折向下」評估</span>
+                    </h3>
+                    <span class="text-[11px] text-slate-400">根據當前載入資料即時計算</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- 低檔反彈統計 -->
+                    <div class="bg-slate-950/60 border border-emerald-500/20 rounded-xl p-4 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-emerald-400">低檔線以下 (≤ <span id="evalLowLabel">40.0</span>%) 反彈機率</span>
+                            <span id="evalLowCount" class="text-[11px] text-slate-400 font-mono">樣本: 0 次</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 pt-1">
+                            <div>
+                                <p class="text-[11px] text-slate-400">未來 5 日上漲機率</p>
+                                <p id="evalRebound5d" class="text-xl font-bold text-emerald-300 font-mono">--%</p>
+                                <p id="evalRebound5dAvg" class="text-[11px] text-slate-500 font-mono">平均: --%</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-slate-400">未來 10 日上漲機率</p>
+                                <p id="evalRebound10d" class="text-xl font-bold text-emerald-300 font-mono">--%</p>
+                                <p id="evalRebound10dAvg" class="text-[11px] text-slate-500 font-mono">平均: --%</p>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 高點轉折向下統計 -->
+                    <div class="bg-slate-950/60 border border-orange-500/20 rounded-xl p-4 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-orange-400">高檔線 (≥ <span id="evalHighLabel">61.5</span>%) 轉折向下</span>
+                            <span id="evalHighCount" class="text-[11px] text-slate-400 font-mono">樣本: 0 次</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 pt-1">
+                            <div>
+                                <p class="text-[11px] text-slate-400">跌破後 5 日下跌機率</p>
+                                <p id="evalDrop5d" class="text-xl font-bold text-orange-300 font-mono">--%</p>
+                                <p id="evalDrop5dAvg" class="text-[11px] text-slate-500 font-mono">平均: --%</p>
+                            </div>
+                            <div>
+                                <p class="text-[11px] text-slate-400">跌破後 10 日下跌機率</p>
+                                <p id="evalDrop10d" class="text-xl font-bold text-orange-300 font-mono">--%</p>
+                                <p id="evalDrop10dAvg" class="text-[11px] text-slate-500 font-mono">平均: --%</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <p id="evalConclusion" class="text-xs text-slate-300 bg-slate-800/50 rounded-lg p-3 leading-relaxed border border-slate-700/60">
+                    匯入您的 Excel 檔案後，這裡會自動評估該門檻組是否能有效捕捉低點反彈與高點轉折。
+                </p>
+            </div>
+
+            <!-- 每日投資建議與訊號對照表 (置於頁面最下方) -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-xl">
+                <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                    <h3 class="text-sm font-semibold text-white flex items-center space-x-2">
+                        <span>每日投資建議與行動對照表</span>
+                    </h3>
+                    <span id="adviceDateLabel" class="text-xs text-slate-400 font-mono">資料日期：--</span>
+                </div>
+
+                <!-- 當日自動判讀建議卡片 -->
+                <div id="dailyAdviceCard" class="p-5 bg-slate-950/60 border-b border-slate-800">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1.5">
+                            <div class="flex items-center space-x-2">
+                                <span id="adviceBadge" class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700">判讀中</span>
+                                <h4 id="adviceTitle" class="text-base font-bold text-white">尚未載入資料</h4>
+                            </div>
+                            <p id="adviceAction" class="text-sm text-slate-300 leading-relaxed">--</p>
+                        </div>
+                        <div class="sm:text-right shrink-0 bg-slate-900/90 px-4 py-2.5 rounded-lg border border-slate-800">
+                            <p class="text-[11px] text-slate-400">建議持股水位</p>
+                            <p id="advicePosition" class="text-lg font-bold text-cyan-400 mt-0.5">--</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 完整紅綠燈對照表 -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs text-slate-300">
+                        <thead class="bg-slate-800/60 text-slate-400">
+                            <tr>
+                                <th class="px-4 py-2.5 whitespace-nowrap">圖表訊號</th>
+                                <th class="px-4 py-2.5 whitespace-nowrap">市場白話狀態</th>
+                                <th class="px-4 py-2.5">具體投資建議</th>
+                                <th class="px-4 py-2.5 whitespace-nowrap">建議持股水位</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-800/80">
+                            <tr id="rowAdviceNone" class="transition-colors">
+                                <td class="px-4 py-3 font-medium text-slate-200 whitespace-nowrap">⚪ 沒有色點</td>
+                                <td class="px-4 py-3 text-slate-400">平常的震盪盤或緩漲緩跌</td>
+                                <td class="px-4 py-3">維持現有部位，照原本紀律操作；多留意主圖與副圖有沒有背離。</td>
+                                <td class="px-4 py-3 whitespace-nowrap text-slate-200">約 5~7 成</td>
+                            </tr>
+                            <tr id="rowAdviceStage1" class="transition-colors">
+                                <td class="px-4 py-3 font-medium text-emerald-400 whitespace-nowrap">🟢 出現綠點 (前段)</td>
+                                <td class="px-4 py-3 text-slate-400">剛經歷急跌，市場恐慌</td>
+                                <td class="px-4 py-3">「管住手，先看戲，開始挑名單」不要急著接刀，先把績優股或 0050 放自選觀察。</td>
+                                <td class="px-4 py-3 whitespace-nowrap text-emerald-300">3~5 成 (保留現金)</td>
+                            </tr>
+                            <tr id="rowAdviceStage2" class="transition-colors">
+                                <td class="px-4 py-3 font-medium text-amber-400 whitespace-nowrap">🟡 出現黃點 (中段)</td>
+                                <td class="px-4 py-3 text-slate-400">跌勢趨緩，準備看大資金臉色</td>
+                                <td class="px-4 py-3">「準備好銀彈，緊盯藍線」若藍線明顯上勾可極小資金試單，趴著就繼續等。</td>
+                                <td class="px-4 py-3 whitespace-nowrap text-amber-300">約 4~5 成 (試單)</td>
+                            </tr>
+                            <tr id="rowAdviceStage3" class="transition-colors">
+                                <td class="px-4 py-3 font-medium text-rose-400 whitespace-nowrap">🔴 出現紅點 (後段)</td>
+                                <td class="px-4 py-3 text-slate-400">倒數快結束，反彈力道偏弱</td>
+                                <td class="px-4 py-3">「提高警覺，隨時準備放棄」若紅點消失後未衝破高檔線即為推力失敗，慎防破底。</td>
+                                <td class="px-4 py-3 whitespace-nowrap text-rose-300">保守防禦 (勿加碼)</td>
+                            </tr>
+                            <tr id="rowAdviceThrust" class="transition-colors">
+                                <td class="px-4 py-3 font-medium text-fuchsia-400 whitespace-nowrap">💎 紫紅色菱形</td>
+                                <td class="px-4 py-3 text-slate-400">絕地大反攻！資金全面湧入</td>
+                                <td class="px-4 py-3">「積極分批進場」勝率相對高的波段起漲訊號！可將 ETF 或強勢股分 2~3 批買進。</td>
+                                <td class="px-4 py-3 whitespace-nowrap text-fuchsia-300">7~9 成 (拉高水位)</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <script>
+        /**
+         * ============================================================
+         * 1. 全域狀態與工具函式
+         * ============================================================
+         */
+        let rawMarketData = [];
+        let priceChartInstance = null;
+        let zweigChartInstance = null;
+        let toastTimer = null;
+        // 同步垂直準星線的索引位置
+        let syncedHoverIndex = null;
+
+        // 顯示上方提示訊息框 (取代 alert)
+        function showToast(msg, duration = 3500) {
+            const box = document.getElementById('toastBox');
+            const text = document.getElementById('toastMessage');
+            if (!box || !text) return;
+            text.textContent = msg;
+            box.classList.remove('hidden');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                box.classList.add('hidden');
+            }, duration);
+        }
+
+        // 自訂 Chart.js 外掛：繪製上下同步的垂直對齊虛線
+        const syncCrosshairPlugin = {
+            id: 'syncCrosshair',
+            afterDatasetsDraw(chart) {
+                if (syncedHoverIndex === null || syncedHoverIndex < 0) return;
+                const xScale = chart.scales.x;
+                const yScale = chart.scales.y;
+                if (!xScale || !yScale) return;
+
+                const x = xScale.getPixelForValue(syncedHoverIndex);
+                if (x < chart.chartArea.left || x > chart.chartArea.right) return;
+
+                const ctx = chart.ctx;
+                ctx.save();
+                ctx.beginPath();
+                ctx.setLineDash([4, 4]);
+                ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+                ctx.lineWidth = 1;
+                ctx.moveTo(x, chart.chartArea.top);
+                ctx.lineTo(x, chart.chartArea.bottom);
+                ctx.stroke();
+                ctx.restore();
+            }
+        };
+
+        // 觸發兩張圖表的同步重繪與 Tooltip 顯示
+        function syncChartHover(sourceChart, targetChart, index) {
+            syncedHoverIndex = index;
+            if (sourceChart) sourceChart.draw();
+            if (targetChart) {
+                if (index !== null && index >= 0) {
+                    const activeElements = [];
+                    targetChart.data.datasets.forEach((ds, dsIdx) => {
+                        if (ds.data[index] !== null && ds.data[index] !== undefined) {
+                            activeElements.push({ datasetIndex: dsIdx, index });
+                        }
+                    });
+                    targetChart.setActiveElements(activeElements);
+                    if (targetChart.tooltip) {
+                        targetChart.tooltip.setActiveElements(activeElements, { x: 0, y: 0 });
+                    }
+                } else {
+                    targetChart.setActiveElements([]);
+                    if (targetChart.tooltip) {
+                        targetChart.tooltip.setActiveElements([], { x: 0, y: 0 });
+                    }
+                }
+                targetChart.update('none');
+            }
+        }
+
+        /**
+         * ============================================================
+         * 2. 產生模擬台股資料 (內建一段崩跌後 V 轉推力行情)
+         * ============================================================
+         */
+        function generateMockData(days = 220) {
+            const data = [];
+            let price = 20000;
+            const today = new Date();
+            const start = new Date(today);
+            start.setDate(start.getDate() - Math.floor(days * 1.45));
+
+            let i = 0;
+            let curDate = new Date(start);
+            while (data.length < days) {
+                const dow = curDate.getDay();
+                if (dow !== 0 && dow !== 6) {
+                    const totalStocks = 1000;
+                    let upRatioBase = 0.50;
+
+                    // 模擬兩次經典的急跌後 V 轉觸發 Zweig 推力
+                    if (i >= 55 && i <= 68) {
+                        upRatioBase = 0.28; // 急跌段
+                    } else if (i >= 69 && i <= 77) {
+                        upRatioBase = 0.78; // 強力反彈段 (觸發推力)
+                    } else if (i >= 145 && i <= 156) {
+                        upRatioBase = 0.30; // 第二次修正段
+                    } else if (i >= 157 && i <= 165) {
+                        upRatioBase = 0.75; // 第二次反彈段
+                    } else {
+                        upRatioBase = 0.48 + Math.sin(i / 10) * 0.12;
+                    }
+
+                    const noise = (Math.random() - 0.5) * 0.22;
+                    const finalRatio = Math.max(0.08, Math.min(0.92, upRatioBase + noise));
+                    const up = Math.round(totalStocks * finalRatio);
+                    const down = totalStocks - up;
+
+                    const pctChange = (finalRatio - 0.5) * 0.04 + (Math.random() - 0.5) * 0.008;
+                    price = Math.round(price * (1 + pctChange));
+
+                    const dateStr = curDate.toISOString().split('T')[0];
+                    data.push({ date: dateStr, close: price, up, down });
+                    i++;
+                }
+                curDate.setDate(curDate.getDate() + 1);
+            }
+            return data;
+        }
+
+        /**
+         * ============================================================
+         * 3. 核心演算法：100% 移植 XScript Zweig 廣度推力邏輯
+         * ============================================================
+         */
+        function calculateZweig(data, params) {
+            const { length, lowline, highline, window: win } = params;
+            const k = 2 / (length + 1);
+
+            let validbars = 0;
+            let count = 999;
+            let done = true;
+            let zweig = 50;
+            let lastRatio = 50;
+
+            const results = [];
+            const signals = [];
+
+            for (let i = 0; i < data.length; i++) {
+                const row = data[i];
+                const total = row.up + row.down;
+                if (total > 0) {
+                    lastRatio = (row.up / total) * 100;
+                    validbars++;
+                }
+
+                // 指數移動平均 (XAverage)
+                if (i === 0) {
+                    zweig = lastRatio;
+                } else {
+                    zweig = lastRatio * k + zweig * (1 - k);
+                }
+
+                let thrust = false;
+                if (validbars >= length) {
+                    if (zweig < lowline) {
+                        count = 0;
+                        done = false;
+                    } else {
+                        count++;
+                    }
+
+                    if (!done && count <= win && zweig >= highline) {
+                        thrust = true;
+                        done = true;
+                        signals.push({
+                            date: row.date,
+                            close: row.close,
+                            up: row.up,
+                            down: row.down,
+                            zweig: zweig,
+                            daysFromLow: count
+                        });
+                    }
+                }
+
+                const armed = !done && count <= win;
+                const remain = win - count;
+                let stage = 0;
+                if (armed) {
+                    if (remain > (win * 2) / 3) stage = 1;
+                    else if (remain > win / 3) stage = 2;
+                    else stage = 3;
+                }
+
+                // 偵測「高點過熱準備轉折向下」：昨日 >= highline，今日跌破 highline
+                const prevZweig = i > 0 && results[i - 1].zweig !== null ? results[i - 1].zweig : null;
+                const turnDown = prevZweig !== null && prevZweig >= highline && zweig < highline;
+
+                // 偵測「低點止跌準備轉折向上」：昨日 < lowline，今日向上突破 lowline
+                const turnUp = prevZweig !== null && prevZweig < lowline && zweig >= lowline;
+
+                results.push({
+                    ...row,
+                    ratio: lastRatio,
+                    zweig: validbars >= 1 ? Number(zweig.toFixed(2)) : null,
+                    armed,
+                    remain,
+                    stage,
+                    thrust,
+                    turnDown,
+                    turnUp
+                });
+            }
+
+            return { results, signals };
+        }
+
+        /**
+         * 計算低檔反彈機率與高檔轉折向下機率 (未來 5 日、10 日)
+         */
+        function evaluateTurningPoints(results, params) {
+            const lowEvents = [];   // 首次跌破低檔線或處於低檔倒數起點
+            const highEvents = [];  // 從高檔線之上往下跌破 (轉折向下)
+
+            for (let i = 1; i < results.length; i++) {
+                const prev = results[i - 1];
+                const cur = results[i];
+                if (cur.zweig === null || prev.zweig === null) continue;
+
+                if (prev.zweig >= params.lowline && cur.zweig < params.lowline) {
+                    lowEvents.push(i);
+                }
+                if (cur.turnDown) {
+                    highEvents.push(i);
+                }
+            }
+
+            const calcForwardStats = (indices, offset, expectUp) => {
+                let valid = 0, hits = 0, sumPct = 0;
+                for (const idx of indices) {
+                    if (idx + offset < results.length && results[idx].close > 0 && results[idx + offset].close > 0) {
+                        const pct = ((results[idx + offset].close - results[idx].close) / results[idx].close) * 100;
+                        valid++;
+                        sumPct += pct;
+                        if (expectUp ? pct > 0 : pct < 0) hits++;
+                    }
+                }
+                if (valid === 0) return { valid: 0, prob: null, avg: null };
+                return { valid, prob: (hits / valid) * 100, avg: sumPct / valid };
+            };
+
+            return {
+                lowCount: lowEvents.length,
+                highCount: highEvents.length,
+                low5d: calcForwardStats(lowEvents, 5, true),
+                low10d: calcForwardStats(lowEvents, 10, true),
+                high5d: calcForwardStats(highEvents, 5, false),
+                high10d: calcForwardStats(highEvents, 10, false)
+            };
+        }
+
+        /**
+         * ============================================================
+         * 4. 更新圖表、KPI 卡片與訊號紀錄表
+         * ============================================================
+         */
+        function renderCharts(results, params) {
+            const labels = results.map(r => r.date);
+            const prices = results.map(r => r.close);
+            const zweigLine = results.map(r => r.zweig);
+            const lowLineArr = results.map(r => (r.zweig !== null ? params.lowline : null));
+            const highLineArr = results.map(r => (r.zweig !== null ? params.highline : null));
+
+            const stage1Points = results.map(r => (r.stage === 1 ? params.toplevel : null));
+            const stage2Points = results.map(r => (r.stage === 2 ? params.toplevel : null));
+            const stage3Points = results.map(r => (r.stage === 3 ? params.toplevel : null));
+            const thrustPoints = results.map(r => (r.thrust ? r.zweig : null));
+            const turnDownPoints = results.map(r => (r.turnDown ? r.zweig : null));
+            const turnDownPrices = results.map(r => (r.turnDown ? r.close : null));
+            const turnUpPoints = results.map(r => (r.turnUp ? r.zweig : null));
+            const turnUpPrices = results.map(r => (r.turnUp ? r.close : null));
+
+            // 1. 大盤加權指數主圖
+            const priceCtx = document.getElementById('priceChart').getContext('2d');
+            if (priceChartInstance) priceChartInstance.destroy();
+            priceChartInstance = new Chart(priceCtx, {
+                type: 'line',
+                plugins: [syncCrosshairPlugin],
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: '收盤指數',
+                            data: prices,
+                            borderColor: '#38bdf8',
+                            backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            fill: true,
+                            tension: 0.15
+                        },
+                        {
+                            label: '推力成立',
+                            data: results.map(r => (r.thrust ? r.close : null)),
+                            borderColor: '#ffffff',
+                            backgroundColor: '#d946ef',
+                            pointStyle: 'rectRot',
+                            pointRadius: 7,
+                            pointHoverRadius: 9,
+                            showLine: false
+                        },
+                        {
+                            label: '高點轉折向下',
+                            data: turnDownPrices,
+                            borderColor: '#ffffff',
+                            backgroundColor: '#fb923c',
+                            pointStyle: 'triangle',
+                            rotation: 180,
+                            pointRadius: 7,
+                            pointHoverRadius: 9,
+                            showLine: false
+                        },
+                        {
+                            label: '低點轉折向上',
+                            data: turnUpPrices,
+                            borderColor: '#ffffff',
+                            backgroundColor: '#34d399',
+                            pointStyle: 'triangle',
+                            pointRadius: 7,
+                            pointHoverRadius: 9,
+                            showLine: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    onHover: (event, elements) => {
+                        const idx = elements.length > 0 ? elements[0].index : null;
+                        syncChartHover(priceChartInstance, zweigChartInstance, idx);
+                    },
+                    plugins: {
+                        legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#64748b', maxTicksLimit: 10 },
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' }
+                        },
+                        y: {
+                            afterFit: (axis) => { axis.width = 58; }, // 固定 Y 軸寬度以對齊副圖
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' }
+                        }
+                    }
+                }
+            });
+
+            // 2. Zweig 廣度推力副圖
+            const zweigCtx = document.getElementById('zweigChart').getContext('2d');
+            if (zweigChartInstance) zweigChartInstance.destroy();
+            zweigChartInstance = new Chart(zweigCtx, {
+                type: 'line',
+                plugins: [syncCrosshairPlugin],
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: 'Zweig線',
+                            data: zweigLine,
+                            borderColor: '#22d3ee',
+                            borderWidth: 2,
+                            pointRadius: 0,
+                            pointHoverRadius: 4,
+                            tension: 0.2
+                        },
+                        {
+                            label: '低檔線',
+                            data: lowLineArr,
+                            borderColor: '#f43f5e',
+                            borderWidth: 1.5,
+                            borderDash: [5, 5],
+                            pointRadius: 0
+                        },
+                        {
+                            label: '高檔線',
+                            data: highLineArr,
+                            borderColor: '#10b981',
+                            borderWidth: 1.5,
+                            borderDash: [5, 5],
+                            pointRadius: 0
+                        },
+                        {
+                            label: '倒數前段',
+                            data: stage1Points,
+                            backgroundColor: '#34d399',
+                            borderColor: '#34d399',
+                            pointRadius: 4,
+                            showLine: false
+                        },
+                        {
+                            label: '倒數中段',
+                            data: stage2Points,
+                            backgroundColor: '#fbbf24',
+                            borderColor: '#fbbf24',
+                            pointRadius: 4,
+                            showLine: false
+                        },
+                        {
+                            label: '倒數後段',
+                            data: stage3Points,
+                            backgroundColor: '#f43f5e',
+                            borderColor: '#f43f5e',
+                            pointRadius: 4,
+                            showLine: false
+                        },
+                        {
+                            label: '推力成立',
+                            data: thrustPoints,
+                            backgroundColor: '#d946ef',
+                            borderColor: '#ffffff',
+                            borderWidth: 1.5,
+                            pointStyle: 'rectRot',
+                            pointRadius: 8,
+                            pointHoverRadius: 10,
+                            showLine: false
+                        },
+                        {
+                            label: '高點轉折向下',
+                            data: turnDownPoints,
+                            backgroundColor: '#fb923c',
+                            borderColor: '#ffffff',
+                            borderWidth: 1.5,
+                            pointStyle: 'triangle',
+                            rotation: 180,
+                            pointRadius: 7,
+                            pointHoverRadius: 9,
+                            showLine: false
+                        },
+                        {
+                            label: '低點轉折向上',
+                            data: turnUpPoints,
+                            backgroundColor: '#34d399',
+                            borderColor: '#ffffff',
+                            borderWidth: 1.5,
+                            pointStyle: 'triangle',
+                            pointRadius: 7,
+                            pointHoverRadius: 9,
+                            showLine: false
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    onHover: (event, elements) => {
+                        const idx = elements.length > 0 ? elements[0].index : null;
+                        syncChartHover(zweigChartInstance, priceChartInstance, idx);
+                    },
+                    plugins: {
+                        legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+                    },
+                    scales: {
+                        x: {
+                            ticks: { color: '#64748b', maxTicksLimit: 10 },
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' }
+                        },
+                        y: {
+                            afterFit: (axis) => { axis.width = 58; }, // 固定 Y 軸寬度以對齊主圖
+                            min: 10,
+                            max: 100,
+                            ticks: { color: '#94a3b8', callback: v => v + '%' },
+                            grid: { color: 'rgba(51, 65, 85, 0.3)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateDashboard() {
+            if (!rawMarketData || rawMarketData.length === 0) return;
+
+            const params = {
+                length: parseInt(document.getElementById('paramLength').value, 10),
+                lowline: parseFloat(document.getElementById('paramLowline').value),
+                highline: parseFloat(document.getElementById('paramHighline').value),
+                window: parseInt(document.getElementById('paramWindow').value, 10),
+                toplevel: parseInt(document.getElementById('paramToplevel').value, 10)
+            };
+
+            // 同步滑桿文字
+            document.getElementById('valLength').textContent = params.length;
+            document.getElementById('valLowline').textContent = params.lowline.toFixed(1) + '%';
+            document.getElementById('valHighline').textContent = params.highline.toFixed(1) + '%';
+            document.getElementById('valWindow').textContent = params.window + ' 天';
+            document.getElementById('valToplevel').textContent = params.toplevel;
+
+            const { results, signals } = calculateZweig(rawMarketData, params);
+            const latest = results[results.length - 1];
+
+            // 更新 KPI
+            document.getElementById('dataCountLabel').textContent = `共 ${results.length} 筆交易日`;
+            document.getElementById('kpiZweig').textContent = latest.zweig !== null ? `${latest.zweig.toFixed(2)}%` : '資料累積中';
+            document.getElementById('kpiDate').textContent = latest.date;
+            document.getElementById('kpiThrustCount').textContent = signals.length;
+            document.getElementById('kpiUpDown').innerHTML = `<span class="text-rose-400">${latest.up}</span> / <span class="text-emerald-400">${latest.down}</span>`;
+
+            const kpiStatus = document.getElementById('kpiStatus');
+            const kpiRemain = document.getElementById('kpiRemain');
+            if (latest.thrust) {
+                kpiStatus.textContent = '推力成立！';
+                kpiStatus.className = 'text-lg font-bold text-fuchsia-400 mt-1';
+                kpiRemain.textContent = '當日已達高檔門檻';
+            } else if (latest.armed) {
+                const stageText = latest.stage === 1 ? '倒數前段' : latest.stage === 2 ? '倒數中段' : '倒數後段';
+                const stageColor = latest.stage === 1 ? 'text-emerald-400' : latest.stage === 2 ? 'text-amber-400' : 'text-rose-400';
+                kpiStatus.textContent = stageText;
+                kpiStatus.className = `text-lg font-bold ${stageColor} mt-1`;
+                kpiRemain.textContent = `剩餘 ${latest.remain} 個交易日`;
+            } else {
+                kpiStatus.textContent = '未倒數';
+                kpiStatus.className = 'text-lg font-bold text-slate-300 mt-1';
+                kpiRemain.textContent = '等待跌破低檔線';
+            }
+
+            // 更新觸發紀錄表格
+            const tbody = document.getElementById('signalTableBody');
+            if (signals.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-6 text-center text-slate-500">目前參數下無觸發紀錄，可試著調整低檔線或高檔線</td></tr>`;
+            } else {
+                tbody.innerHTML = signals
+                    .slice()
+                    .reverse()
+                    .map(s => `
+                        <tr class="hover:bg-slate-800/40 transition">
+                            <td class="px-4 py-2.5 font-mono text-white">${s.date}</td>
+                            <td class="px-4 py-2.5 font-mono">${s.close ? s.close.toLocaleString() : '--'}</td>
+                            <td class="px-4 py-2.5 font-mono text-rose-400">${s.up}</td>
+                            <td class="px-4 py-2.5 font-mono text-emerald-400">${s.down}</td>
+                            <td class="px-4 py-2.5 font-mono text-fuchsia-400 font-semibold">${s.zweig.toFixed(2)}%</td>
+                            <td class="px-4 py-2.5 font-mono">${s.daysFromLow} 天</td>
+                        </tr>
+                    `).join('');
+            }
+
+            // 更新最下方的「每日投資建議」區塊
+            document.getElementById('adviceDateLabel').textContent = `資料日期：${latest.date}`;
+            const adviceBadge = document.getElementById('adviceBadge');
+            const adviceTitle = document.getElementById('adviceTitle');
+            const adviceAction = document.getElementById('adviceAction');
+            const advicePosition = document.getElementById('advicePosition');
+
+            ['rowAdviceNone', 'rowAdviceStage1', 'rowAdviceStage2', 'rowAdviceStage3', 'rowAdviceThrust'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.className = 'transition-colors';
+            });
+
+            if (latest.thrust) {
+                adviceBadge.textContent = '💎 推力成立';
+                adviceBadge.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40';
+                adviceTitle.textContent = '絕地大反攻！資金全面湧入市場';
+                adviceAction.textContent = '這是勝率相對高的波段起漲訊號！建議將先前準備好的大盤 ETF 或強勢股「分 2~3 批積極買進」，避免一次 All-in。';
+                advicePosition.textContent = '7~9 成 (拉高水位)';
+                advicePosition.className = 'text-lg font-bold text-fuchsia-400 mt-0.5';
+                document.getElementById('rowAdviceThrust').className = 'bg-fuchsia-500/10 ring-1 ring-inset ring-fuchsia-500/30';
+            } else if (latest.armed && latest.stage === 1) {
+                adviceBadge.textContent = '🟢 倒數前段';
+                adviceBadge.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                adviceTitle.textContent = `剛經歷急跌，市場恐慌 (剩餘 ${latest.remain} 天)`;
+                adviceAction.textContent = '「管住手，先看戲，開始挑名單」目前切勿急著接刀，先把想買的績優股或 0050 放進自選股觀察。';
+                advicePosition.textContent = '3~5 成 (保留現金)';
+                advicePosition.className = 'text-lg font-bold text-emerald-400 mt-0.5';
+                document.getElementById('rowAdviceStage1').className = 'bg-emerald-500/10 ring-1 ring-inset ring-emerald-500/30';
+            } else if (latest.armed && latest.stage === 2) {
+                adviceBadge.textContent = '🟡 倒數中段';
+                adviceBadge.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                adviceTitle.textContent = `跌勢可能趨緩，觀察大資金動向 (剩餘 ${latest.remain} 天)`;
+                adviceAction.textContent = '「準備好銀彈，緊盯藍線」如果 Zweig 線開始明顯往上勾，可先用極小資金試單；若仍在低檔趴著則繼續等待。';
+                advicePosition.textContent = '約 4~5 成 (試單)';
+                advicePosition.className = 'text-lg font-bold text-amber-400 mt-0.5';
+                document.getElementById('rowAdviceStage2').className = 'bg-amber-500/10 ring-1 ring-inset ring-amber-500/30';
+            } else if (latest.armed && latest.stage === 3) {
+                adviceBadge.textContent = '🔴 倒數後段';
+                adviceBadge.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40';
+                adviceTitle.textContent = `倒數即將結束，反彈力道偏弱 (剩餘 ${latest.remain} 天)`;
+                adviceAction.textContent = '「提高警覺，隨時準備放棄」若紅點消失後仍未衝破高檔線，即為「推力失敗」，大盤可能再破底，切勿加碼。';
+                advicePosition.textContent = '保守防禦 (勿加碼)';
+                advicePosition.className = 'text-lg font-bold text-rose-400 mt-0.5';
+                document.getElementById('rowAdviceStage3').className = 'bg-rose-500/10 ring-1 ring-inset ring-rose-500/30';
+            } else {
+                adviceBadge.textContent = '⚪ 未倒數';
+                adviceBadge.className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-slate-800 text-slate-300 border border-slate-700';
+                adviceTitle.textContent = '平常的震盪盤或緩漲緩跌';
+                adviceAction.textContent = '維持現有部位，照原本紀律操作。平時多留意主圖加權指數與副圖 Zweig 線是否出現背離（拉積盤）即可。';
+                advicePosition.textContent = '約 5~7 成 (依原規劃)';
+                advicePosition.className = 'text-lg font-bold text-cyan-400 mt-0.5';
+                document.getElementById('rowAdviceNone').className = 'bg-slate-800/60 ring-1 ring-inset ring-slate-600/40';
+            }
+
+            // 更新右側頂部「醒目轉折警示橫幅」
+            const alertBanner = document.getElementById('alertBanner');
+            const alertBannerIcon = document.getElementById('alertBannerIcon');
+            const alertBannerTag = document.getElementById('alertBannerTag');
+            const alertBannerTitle = document.getElementById('alertBannerTitle');
+            const alertBannerDesc = document.getElementById('alertBannerDesc');
+
+            const isBelowLowToday = latest.zweig !== null && latest.zweig < params.lowline;
+
+            if (latest.thrust) {
+                alertBanner.className = 'rounded-xl p-4 sm:p-5 border shadow-lg flex items-start sm:items-center space-x-4 bg-fuchsia-950/80 border-fuchsia-400/70 shadow-fuchsia-500/20';
+                alertBannerIcon.className = 'w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-2xl bg-fuchsia-500/30';
+                alertBannerIcon.textContent = '🚀';
+                alertBannerTag.className = 'px-2 py-0.5 text-[11px] font-bold rounded bg-fuchsia-500 text-white';
+                alertBannerTag.textContent = '強力訊號';
+                alertBannerTitle.textContent = '可能大盤要反轉向上！(推力成立)';
+                alertBannerDesc.className = 'text-xs sm:text-sm mt-1 leading-relaxed text-fuchsia-100';
+                alertBannerDesc.textContent = `最新交易日 (${latest.date}) Zweig 線已從低檔迅速衝破高檔線 ${params.highline}%，代表買氣全面回籠，可留意波段反轉向上的機會！`;
+            } else if (latest.turnDown) {
+                alertBanner.className = 'rounded-xl p-4 sm:p-5 border shadow-lg flex items-start sm:items-center space-x-4 bg-orange-950/80 border-orange-400/70 shadow-orange-500/20';
+                alertBannerIcon.className = 'w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-2xl bg-orange-500/30';
+                alertBannerIcon.textContent = '⚠️';
+                alertBannerTag.className = 'px-2 py-0.5 text-[11px] font-bold rounded bg-orange-500 text-white';
+                alertBannerTag.textContent = '轉弱警示';
+                alertBannerTitle.textContent = '可能大盤要反轉向下！(跌破高檔線)';
+                alertBannerDesc.className = 'text-xs sm:text-sm mt-1 leading-relaxed text-orange-100';
+                alertBannerDesc.textContent = `最新交易日 (${latest.date}) Zweig 線由高檔線 ${params.highline}% 之上往下跌破，顯示多數股票買氣開始退潮，請留意高點過熱拉回風險！`;
+            } else if (latest.turnUp) {
+                alertBanner.className = 'rounded-xl p-4 sm:p-5 border shadow-lg flex items-start sm:items-center space-x-4 bg-emerald-950/80 border-emerald-400/70 shadow-emerald-500/20';
+                alertBannerIcon.className = 'w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-2xl bg-emerald-500/30';
+                alertBannerIcon.textContent = '📈';
+                alertBannerTag.className = 'px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-500 text-slate-950';
+                alertBannerTag.textContent = '轉強訊號';
+                alertBannerTitle.textContent = '可能大盤要反轉向上！(突破低檔線)';
+                alertBannerDesc.className = 'text-xs sm:text-sm mt-1 leading-relaxed text-emerald-100';
+                alertBannerDesc.textContent = `最新交易日 (${latest.date}) Zweig 線由低檔線 ${params.lowline}% 以下向上突破，顯示恐慌賣壓已暫時告一段落，可留意止跌反彈契機！`;
+            } else if (isBelowLowToday) {
+                alertBanner.className = 'rounded-xl p-4 sm:p-5 border shadow-lg flex items-start sm:items-center space-x-4 bg-emerald-950/80 border-emerald-400/70 shadow-emerald-500/20';
+                alertBannerIcon.className = 'w-11 h-11 rounded-full flex items-center justify-center shrink-0 text-2xl bg-emerald-500/30';
+                alertBannerIcon.textContent = '📉';
+                alertBannerTag.className = 'px-2 py-0.5 text-[11px] font-bold rounded bg-emerald-500 text-slate-950';
+                alertBannerTag.textContent = '超賣觀察';
+                alertBannerTitle.textContent = '低檔超賣區！留意隨時可能止跌反彈向上';
+                alertBannerDesc.className = 'text-xs sm:text-sm mt-1 leading-relaxed text-emerald-100';
+                alertBannerDesc.textContent = `最新交易日 (${latest.date}) Zweig 線 (${latest.zweig.toFixed(2)}%) 已落入低檔線 ${params.lowline}% 以下，市場進入短線恐慌超賣，請緊盯後續是否勾頭反轉向上。`;
+            } else {
+                alertBanner.classList.add('hidden');
+            }
+
+            // 更新「反彈機率與高點轉折向下」回測評估卡片
+            const evalStats = evaluateTurningPoints(results, params);
+            document.getElementById('evalLowLabel').textContent = params.lowline.toFixed(1);
+            document.getElementById('evalHighLabel').textContent = params.highline.toFixed(1);
+            document.getElementById('evalLowCount').textContent = `觸發: ${evalStats.lowCount} 次`;
+            document.getElementById('evalHighCount').textContent = `觸發: ${evalStats.highCount} 次`;
+
+            const fmtProb = (st) => st.prob !== null ? `${st.prob.toFixed(0)}%` : '樣本不足';
+            const fmtAvg = (st) => st.avg !== null ? `平均: ${st.avg > 0 ? '+' : ''}${st.avg.toFixed(2)}% (n=${st.valid})` : '平均: --';
+
+            document.getElementById('evalRebound5d').textContent = fmtProb(evalStats.low5d);
+            document.getElementById('evalRebound5dAvg').textContent = fmtAvg(evalStats.low5d);
+            document.getElementById('evalRebound10d').textContent = fmtProb(evalStats.low10d);
+            document.getElementById('evalRebound10dAvg').textContent = fmtAvg(evalStats.low10d);
+
+            document.getElementById('evalDrop5d').textContent = fmtProb(evalStats.high5d);
+            document.getElementById('evalDrop5dAvg').textContent = fmtAvg(evalStats.high5d);
+            document.getElementById('evalDrop10d').textContent = fmtProb(evalStats.high10d);
+            document.getElementById('evalDrop10dAvg').textContent = fmtAvg(evalStats.high10d);
+
+            const evalConclusion = document.getElementById('evalConclusion');
+            let conclusionText = `在 ${params.lowline}% / ${params.highline}% 設定下：`;
+            if (evalStats.lowCount === 0 && evalStats.highCount === 0) {
+                conclusionText += `目前資料區間內沒有跌破低檔或跌破高檔的轉折樣本，請試著調整門檻或匯入更長期的歷史資料。`;
+            } else {
+                const l10 = evalStats.low10d.prob !== null ? `${evalStats.low10d.prob.toFixed(0)}%` : '尚無足夠後續天數';
+                const h10 = evalStats.high10d.prob !== null ? `${evalStats.high10d.prob.toFixed(0)}%` : '尚無足夠後續天數';
+                conclusionText += `低檔跌破後 10 日反彈機率約為 <strong class="text-emerald-300">${l10}</strong>；高檔轉折向下後 10 日下跌機率約為 <strong class="text-orange-300">${h10}</strong>。`;
+                if (params.lowline <= 30 && params.highline <= 55) {
+                    conclusionText += `<br><span class="text-indigo-300">💡 實戰提示：</span>您目前的參數屬於「抓短波轉折」的擺盪設定，適合抓恐慌止跌反彈與漲多回檔，但因為門檻較貼近中軸，所以「拉積盤」背離會比原版 40%/61.5% 更不明顯。`;
+                }
+            }
+            evalConclusion.innerHTML = conclusionText;
+
+            renderCharts(results, params);
+        }
+
+        /**
+         * ============================================================
+         * 6. 檔案匯入解析 (支援 Excel .xlsx/.xls 與 CSV 格式)
+         * ============================================================
+         */
+        function normalizeDateValue(val) {
+            if (val === undefined || val === null) return '';
+            if (typeof val === 'number' && val > 20000 && val < 80000) {
+                const utcDays = Math.floor(val - 25569);
+                const d = new Date(utcDays * 86400 * 1000);
+                return d.toISOString().split('T')[0];
+            }
+            const str = String(val).trim();
+            if (/^\d{8}$/.test(str)) {
+                return `${str.slice(0, 4)}-${str.slice(4, 6)}-${str.slice(6, 8)}`;
+            }
+            return str.replace(/\//g, '-').split(' ')[0];
+        }
+
+        function parseTabularRows(rows) {
+            if (!rows || rows.length < 2) throw new Error('檔案內容筆數不足');
+
+            let headerRowIdx = 0;
+            for (let r = 0; r < Math.min(rows.length, 10); r++) {
+                const rowStr = (rows[r] || []).map(c => String(c || '').toLowerCase()).join(',');
+                if ((rowStr.includes('date') || rowStr.includes('日期') || rowStr.includes('時間')) &&
+                    (rowStr.includes('up') || rowStr.includes('上漲') || rowStr.includes('漲家'))) {
+                    headerRowIdx = r;
+                    break;
+                }
+            }
+
+            const headers = rows[headerRowIdx].map(h => String(h || '').toLowerCase().trim());
+            const idxDate = headers.findIndex(h => h.includes('date') || h.includes('日期') || h.includes('時間'));
+            const idxClose = headers.findIndex(h => h.includes('close') || h.includes('收盤') || h.includes('指數'));
+            const idxUp = headers.findIndex(h => h === 'up' || (h.includes('上漲') && !h.includes('停')));
+            const idxDown = headers.findIndex(h => h === 'down' || (h.includes('下跌') && !h.includes('停')));
+            const idxLimitUp = headers.findIndex(h => h.includes('limit_up') || h.includes('漲停'));
+            const idxLimitDown = headers.findIndex(h => h.includes('limit_down') || h.includes('跌停'));
+
+            const finalIdxUp = idxUp !== -1 ? idxUp : headers.findIndex(h => h.includes('上漲') || h.includes('漲家'));
+            const finalIdxDown = idxDown !== -1 ? idxDown : headers.findIndex(h => h.includes('下跌') || h.includes('跌家'));
+
+            if (idxDate === -1 || finalIdxUp === -1 || finalIdxDown === -1) {
+                throw new Error('找不到必要欄位，請確保包含「日期」、「上漲家數」、「下跌家數」欄位');
+            }
+
+            const parseNum = (v) => {
+                if (typeof v === 'number') return isNaN(v) ? 0 : v;
+                return parseFloat(String(v || '0').replace(/,/g, '').trim()) || 0;
+            };
+
+            const parsed = [];
+            for (let i = headerRowIdx + 1; i < rows.length; i++) {
+                const cols = rows[i];
+                if (!cols || cols.length === 0) continue;
+
+                const dateStr = normalizeDateValue(cols[idxDate]);
+                if (!dateStr) continue;
+
+                const upVal = parseNum(cols[finalIdxUp]) + (idxLimitUp !== -1 ? parseNum(cols[idxLimitUp]) : 0);
+                const downVal = parseNum(cols[finalIdxDown]) + (idxLimitDown !== -1 ? parseNum(cols[idxLimitDown]) : 0);
+                const closeVal = idxClose !== -1 ? parseNum(cols[idxClose]) : 0;
+
+                if (upVal + downVal > 0 || closeVal > 0) {
+                    parsed.push({
+                        date: dateStr,
+                        close: closeVal,
+                        up: upVal,
+                        down: downVal
+                    });
+                }
+            }
+
+            if (parsed.length === 0) throw new Error('未解析出任何有效的交易日資料');
+            parsed.sort((a, b) => a.date.localeCompare(b.date));
+            return parsed;
+        }
+
+        document.getElementById('csvFileInput').addEventListener('change', function (e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const fileName = file.name.toLowerCase();
+            const reader = new FileReader();
+
+            if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+                reader.onload = function (evt) {
+                    try {
+                        const data = new Uint8Array(evt.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheetName = workbook.SheetNames[0];
+                        const worksheet = workbook.Sheets[firstSheetName];
+                        const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, raw: true });
+
+                        rawMarketData = parseTabularRows(rows);
+                        updateDashboard();
+                        showToast(`成功匯入 Excel「${file.name}」，共 ${rawMarketData.length} 筆歷史資料！`);
+                    } catch (err) {
+                        showToast(`Excel 匯入失敗：${err.message}`, 6000);
+                    } finally {
+                        e.target.value = '';
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            } else {
+                reader.onload = function (evt) {
+                    try {
+                        const text = evt.target.result;
+                        const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+                        const rows = lines.map(line => line.split(',').map(c => c.trim()));
+
+                        rawMarketData = parseTabularRows(rows);
+                        updateDashboard();
+                        showToast(`成功匯入 CSV「${file.name}」，共 ${rawMarketData.length} 筆歷史資料！`);
+                    } catch (err) {
+                        showToast(`CSV 匯入失敗：${err.message}`, 6000);
+                    } finally {
+                        e.target.value = '';
+                    }
+                };
+                reader.readAsText(file, 'utf-8');
+            }
+        });
+
+        /**
+         * ============================================================
+         * 7. 事件監聽與初始化
+         * ============================================================
+         */
+        ['paramLength', 'paramLowline', 'paramHighline', 'paramWindow', 'paramToplevel'].forEach(id => {
+            document.getElementById(id).addEventListener('input', updateDashboard);
+        });
+
+        document.getElementById('btnDefaultParams').addEventListener('click', () => {
+            document.getElementById('paramLength').value = 10;
+            document.getElementById('paramLowline').value = 29;
+            document.getElementById('paramHighline').value = 54.5;
+            document.getElementById('paramWindow').value = 10;
+            document.getElementById('paramToplevel').value = 80;
+            updateDashboard();
+            showToast('已恢復預設參數 (29% / 54.5%)');
+        });
+
+        document.getElementById('btnToggleGuide').addEventListener('click', () => {
+            const content = document.getElementById('guideContent');
+            const arrow = document.getElementById('guideArrow');
+            content.classList.toggle('hidden');
+            arrow.classList.toggle('rotate-180');
+        });
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const low = btn.getAttribute('data-low');
+                const high = btn.getAttribute('data-high');
+                const len = btn.getAttribute('data-len');
+                const win = btn.getAttribute('data-win');
+
+                document.getElementById('paramLowline').value = low;
+                document.getElementById('paramHighline').value = high;
+                document.getElementById('paramLength').value = len;
+                document.getElementById('paramWindow').value = win;
+
+                updateDashboard();
+                const name = btn.querySelector('.font-semibold').textContent;
+                showToast(`已套用「${name}」門檻 (${low}% / ${high}%，期限 ${win} 日)`);
+            });
+        });
+
+        document.getElementById('btnResetMock').addEventListener('click', () => {
+            rawMarketData = generateMockData(220);
+            updateDashboard();
+            showToast('已重新產生 220 日模擬台股資料');
+        });
+
+        const manualDateInput = document.getElementById('manualDate');
+        if (manualDateInput) {
+            const now = new Date();
+            const tzOffset = now.getTimezoneOffset() * 60000;
+            manualDateInput.value = new Date(now - tzOffset).toISOString().split('T')[0];
+        }
+
+        let lastManualDate = null;
+        document.getElementById('btnAddManual').addEventListener('click', () => {
+            const dateStr = document.getElementById('manualDate').value;
+            const closeRaw = document.getElementById('manualClose').value;
+            const upVal = parseInt(document.getElementById('manualUp').value, 10);
+            const downVal = parseInt(document.getElementById('manualDown').value, 10);
+
+            if (!dateStr) {
+                showToast('請先選擇日期', 3000);
+                return;
+            }
+            if (isNaN(upVal) || isNaN(downVal) || upVal + downVal <= 0) {
+                showToast('請輸入有效的「上漲家數」與「下跌家數」（加總需大於 0）', 4000);
+                return;
+            }
+
+            const fallbackClose = rawMarketData.length > 0 ? rawMarketData[rawMarketData.length - 1].close : 0;
+            const closeVal = closeRaw !== '' ? (parseFloat(closeRaw) || fallbackClose) : fallbackClose;
+
+            const existingIdx = rawMarketData.findIndex(item => item.date === dateStr);
+            if (existingIdx !== -1) {
+                rawMarketData[existingIdx] = { date: dateStr, close: closeVal, up: upVal, down: downVal };
+                showToast(`已更新 ${dateStr} 的即時試算數據並重新計算！`);
+            } else {
+                rawMarketData.push({ date: dateStr, close: closeVal, up: upVal, down: downVal });
+                rawMarketData.sort((a, b) => a.date.localeCompare(b.date));
+                showToast(`已新增 ${dateStr} 的即時試算數據並重新計算！`);
+            }
+
+            lastManualDate = dateStr;
+            document.getElementById('btnRemoveManual').classList.remove('hidden');
+            updateDashboard();
+        });
+
+        document.getElementById('btnRemoveManual').addEventListener('click', () => {
+            if (!lastManualDate) return;
+            rawMarketData = rawMarketData.filter(item => item.date !== lastManualDate);
+            showToast(`已移除 ${lastManualDate} 的手動資料`);
+            lastManualDate = null;
+            document.getElementById('btnRemoveManual').classList.add('hidden');
+            updateDashboard();
+        });
+
+        const btnFullscreen = document.getElementById('btnFullscreen');
+        const iconExpand = document.getElementById('iconExpand');
+        const iconCompress = document.getElementById('iconCompress');
+        const textFullscreen = document.getElementById('textFullscreen');
+
+        function updateFullscreenUI() {
+            const isFs = !!document.fullscreenElement;
+            iconExpand.classList.toggle('hidden', isFs);
+            iconCompress.classList.toggle('hidden', !isFs);
+            textFullscreen.textContent = isFs ? '退出全螢幕' : '全螢幕';
+            setTimeout(() => {
+                if (priceChartInstance) priceChartInstance.resize();
+                if (zweigChartInstance) zweigChartInstance.resize();
+            }, 150);
+        }
+
+        btnFullscreen.addEventListener('click', () => {
+            try {
+                if (!document.fullscreenElement) {
+                    document.documentElement.requestFullscreen().catch(() => {
+                        showToast('目前預覽環境可能限制全螢幕，建議直接點選外部開啟或按 F11', 5000);
+                    });
+                } else {
+                    document.exitFullscreen();
+                }
+            } catch (err) {
+                showToast('瀏覽器不支援或環境限制全螢幕模式', 5000);
+            }
+        });
+
+        document.addEventListener('fullscreenchange', updateFullscreenUI);
+
+        window.onload = function () {
+            ['priceChart', 'zweigChart'].forEach(id => {
+                const canvas = document.getElementById(id);
+                if (canvas) {
+                    canvas.addEventListener('mouseleave', () => {
+                        syncedHoverIndex = null;
+                        if (priceChartInstance) {
+                            priceChartInstance.setActiveElements([]);
+                            if (priceChartInstance.tooltip) priceChartInstance.tooltip.setActiveElements([], { x: 0, y: 0 });
+                            priceChartInstance.update('none');
+                        }
+                        if (zweigChartInstance) {
+                            zweigChartInstance.setActiveElements([]);
+                            if (zweigChartInstance.tooltip) zweigChartInstance.tooltip.setActiveElements([], { x: 0, y: 0 });
+                            zweigChartInstance.update('none');
+                        }
+                    });
+                }
+            });
+
+            rawMarketData = generateMockData(220);
+            updateDashboard();
+        };
+    </script>
+</body>
+</html>
